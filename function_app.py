@@ -312,6 +312,38 @@ async def sharepoint_get_metadata_http(req: func.HttpRequest) -> func.HttpRespon
         )
 
 
+@myApp.route(route="sharepoint/list-drives", methods=["OPTIONS", "POST"])
+async def sharepoint_list_drives_http(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        payload = _parse_payload(req)
+        sharepoint_url = str(payload.get("sharepoint_url") or "").strip()
+        force_refresh = _coerce_bool(payload.get("force_refresh", False))
+
+        if not sharepoint_url:
+            return _json_response(
+                {
+                    "success": False,
+                    "error": "sharepoint_url is required",
+                },
+                status_code=400,
+            )
+
+        result = await _get_sharepoint_graph_service().list_drives(
+            sharepoint_url,
+            force_refresh=force_refresh,
+        )
+        return _json_response(result)
+    except Exception as e:
+        logger.exception("sharepoint_list_drives_http failed")
+        return _json_response(
+            {
+                "success": False,
+                "error": str(e),
+            },
+            status_code=500,
+        )
+
+
 @myApp.route(route="sharepoint/save-selected-files", methods=["OPTIONS", "POST"])
 async def sharepoint_save_selected_files_http(req: func.HttpRequest) -> func.HttpResponse:
     try:

@@ -110,6 +110,38 @@ class SharePointGraphService:
 
         return {"success": True, "results": response_results}
 
+    async def list_drives(
+        self,
+        sharepoint_url: str,
+        *,
+        force_refresh: bool = False,
+    ) -> Dict[str, Any]:
+        if force_refresh:
+            self.clear_caches()
+
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=DEFAULT_GRAPH_TIMEOUT_SECONDS)
+        ) as session:
+            parsed = self._parse_input_path(sharepoint_url)
+            site = await self._resolve_site_only(session, parsed)
+            drives = await self._get_drives(session, site["id"])
+
+        return {
+            "success": True,
+            "hostname": parsed.hostname,
+            "site_path": parsed.normalized_path,
+            "site_id": site["id"],
+            "drives": [
+                {
+                    "id": drive.get("id", ""),
+                    "name": drive.get("name", ""),
+                    "web_url": drive.get("webUrl", ""),
+                    "drive_type": drive.get("driveType", ""),
+                }
+                for drive in drives
+            ],
+        }
+
     async def _browse_single_path(self, session: aiohttp.ClientSession, raw_path: str) -> Dict[str, Any]:
         parsed = self._parse_input_path(raw_path)
         resolved = await self._resolve_path(session, parsed)
@@ -224,6 +256,25 @@ class SharePointGraphService:
         raise SharePointGraphError(
             f"Could not resolve a SharePoint site from path '{parsed.normalized_path}'"
         )
+
+    async def _resolve_site_only(
+        self,
+        session: aiohttp.ClientSession,
+        parsed: ParsedSharePointPath,
+    ) -> Dict[str, Any]:
+        segments = [segment for segment in parsed.normalized_path.split("/") if segment]
+        if len(segments) < 2:
+            raise ValueError(
+                "SharePoint site URL must include a site path, "
+                f"received: {parsed.normalized_path}"
+            )
+
+        site = await self._try_get_site(session, parsed.hostname, parsed.normalized_path)
+        if not site:
+            raise SharePointGraphError(
+                f"Could not resolve site '{parsed.normalized_path}' on '{parsed.hostname}'"
+            )
+        return site
 
     def _candidate_site_paths(self, segments: List[str]) -> List[Tuple[str, List[str]]]:
         candidates: List[Tuple[str, List[str]]] = []
